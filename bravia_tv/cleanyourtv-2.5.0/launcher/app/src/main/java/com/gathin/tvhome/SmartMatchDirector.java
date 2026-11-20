@@ -117,6 +117,18 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         return autoPilot;
     }
 
+    public boolean hasActiveMatch() {
+        return activeMatchKey != null;
+    }
+
+    public String getActiveMatchKey() {
+        return activeMatchKey;
+    }
+
+    public long getActiveLaunchTimeMs() {
+        return activeLaunchTimeMs;
+    }
+
     public boolean isHdmiActive() {
         return isHdmiActive;
     }
@@ -221,12 +233,14 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         if (activeMatchKey == null) return;
 
         boolean activeSource = MatchAutoWakeReceiver.isHdmiActiveSource(appContext);
-        if (!activeSource || !isHdmiActive) {
-            Log.w(TAG, "HDMI input switched away during match (" + activeMatchKey
-                    + ", isHdmiActive=" + isHdmiActive + ", activeSource=" + activeSource
-                    + ")! Restoring TV to HDMI 1 and resuming stream...");
+        boolean streamInForeground = HomeKeyService.isStreamingAppInForeground(appContext);
 
-            // 1. Assert HDMI 1 Active Source
+        if (!activeSource || !isHdmiActive || !streamInForeground) {
+            Log.w(TAG, "HDMI or stream obscured during match (" + activeMatchKey
+                    + ", isHdmiActive=" + isHdmiActive + ", activeSource=" + activeSource
+                    + ", streamInFg=" + streamInForeground + ")! Restoring stream to foreground...");
+
+            // 1. Assert HDMI 1 Active Source silently without launching HOME activity
             switchTvInputToFireStick();
 
             // 2. Bring active stream back to foreground after CEC input switch settles
@@ -259,7 +273,7 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
                         }
                     }
                 }
-            }, 1500L);
+            }, 600L);
         }
     }
 
@@ -318,18 +332,31 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             return;
         }
 
-        // Do not preempt an ongoing match!
-        // "don't do tht when a match is playing let it get over and then only switch to the next football match!"
         if (activeMatchKey != null) {
-            // Never preempt for same or lower priority (higher tier number)
-            if (candidate.priorityTier >= activeMatchTier) {
+            FootballScheduleService.FootballMatch activeState = findMatchByKey(queue, activeMatchKey);
+            if (isCurrentMatchOver(now, activeState)) {
+                Log.i(TAG, "Active match " + activeMatchKey + " duration elapsed. Switching to candidate: " + candidate.title);
+                activeMatchKey = null;
+                activeMatchTier = Integer.MAX_VALUE;
+                activePlatform = "";
+                activeStreamUrl = null;
+                activeMatch = null;
+            } else if (candidate.priorityTier == FootballScheduleService.TIER_ISL
+                    && activeMatchTier > FootballScheduleService.TIER_ISL) {
+                // Tier 1 (ISL) is absolute top priority: preempt any lower-tier match (I-League, India, Other)
+                Log.i(TAG, "Preempting lower priority active match (" + activeMatchKey + ", T" + activeMatchTier
+                        + ") for Priority 1 ISL match: " + candidate.title);
+                activeMatchKey = null;
+                activeMatchTier = Integer.MAX_VALUE;
+                activePlatform = "";
+                activeStreamUrl = null;
+                activeMatch = null;
+            } else if (candidate.priorityTier >= activeMatchTier) {
                 Log.d(TAG, "Current match playing (" + activeMatchKey + ", T" + activeMatchTier
                         + "). Letting it finish before next T" + candidate.priorityTier + " match.");
                 return;
-            }
-            // If the active match is ISL (Tier 1), I-League (Tier 2), or Indian National Team (Tier 3),
-            // NOTHING can preempt it until it is finished!
-            if (activeMatchTier <= FootballScheduleService.TIER_INDIA) {
+            } else if (activeMatchTier <= FootballScheduleService.TIER_INDIA) {
+                // Tier 2 or 3 match currently active; lower tier cannot preempt
                 Log.d(TAG, "Active Priority " + activeMatchTier + " match is playing (" + activeMatchKey
                         + "). Holding stream until match is over.");
                 return;
@@ -397,13 +424,18 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         if (activeState != null && activeState.isFinished()) {
             return true;
         }
-        // 2. Full match duration elapsed (115 minutes from launch / kickoff)
-        long elapsedSinceLaunch = now - activeLaunchTimeMs;
         long durationMs = FootballScheduleService.FootballMatch.MATCH_DURATION_MS; // 115 mins
-        if (elapsedSinceLaunch >= durationMs) {
-            if (activeState == null || activeState.startTimeMs <= 0 || now >= (activeState.startTimeMs + durationMs)) {
-                return true;
-            }
+        // 2. Full match duration elapsed from scheduled kickoff
+        if (activeState != null && activeState.startTimeMs > 0 && now >= (activeState.startTimeMs + durationMs)) {
+            return true;
+        }
+        if (activeMatch != null && activeMatch.startTimeMs > 0 && now >= (activeMatch.startTimeMs + durationMs)) {
+            return true;
+        }
+        // 3. Full match duration elapsed from launch time (115 mins)
+        long elapsedSinceLaunch = now - activeLaunchTimeMs;
+        if (activeLaunchTimeMs > 0 && elapsedSinceLaunch >= durationMs) {
+            return true;
         }
         return false;
     }
@@ -448,7 +480,8 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     private void switchTvInputToFireStick() {
         Log.i(TAG, "Asserting HDMI 1 Active Source (switching TV from Tata Sky -> Fire Stick)");
         wakeFireStickScreen();
-        MatchAutoWakeReceiver.assertHdmiActiveSource(appContext);
+        MatchAutoWakeReceiver.triggerOneTouchPlay(appContext);
+        MatchAutoWakeReceiver.ensureAccessibilityEnabled(appContext);
     }
 
     private void dispatchMatchStream(FootballScheduleService.FootballMatch match) {

@@ -492,6 +492,7 @@ public final class SportzfyAutoPilot {
         AccessibilityNodeInfo bestCard = null;
         int bestScore = Integer.MIN_VALUE;
         String bestTitle = "";
+        boolean hasSpecificTarget = !targetHome.isEmpty() || !targetAway.isEmpty();
 
         int count = recyclerView.getChildCount();
         for (int i = 0; i < count; i++) {
@@ -509,9 +510,12 @@ public final class SportzfyAutoPilot {
             boolean isCardLive = (liveTextNode != null && liveTextNode.isVisibleToUser())
                     || (liveContainer != null && liveContainer.isVisibleToUser());
 
-            // Must either have visible LIVE badge OR specifically match the target ESPN match
             boolean matchesTarget = matchesTargetTeams(teamA + " " + teamB + " " + details);
-            if (!isCardLive && !matchesTarget) {
+            // CRITICAL: If AutoPilot has a specific target match, NEVER click an unrelated card (e.g. MotoGP)!
+            if (hasSpecificTarget && !matchesTarget) {
+                continue;
+            }
+            if (!hasSpecificTarget && !isCardLive) {
                 continue;
             }
             if (rejectedCardKeys.contains(matchTitle.toLowerCase(Locale.ROOT))) {
@@ -521,18 +525,23 @@ public final class SportzfyAutoPilot {
             int score = 0;
             String combined = details + " " + matchTitle;
             boolean isIsl = FootballScheduleService.isIslText(combined);
+            boolean isILeague = FootballScheduleService.isILeagueText(combined);
             boolean isIndia = FootballScheduleService.isIndiaTeam(teamA) || FootballScheduleService.isIndiaTeam(teamB);
 
             if (isIsl && (isCardLive || matchesTarget)) score += 30_000; // Priority 1: ISL teams
+            else if (isILeague && (isCardLive || matchesTarget)) score += 25_000; // Priority 2: I-League teams
+            else if (isIndia && (isCardLive || matchesTarget)) score += 20_000; // Priority 3: Indian team
             if (matchesTarget) score += 20_000;
             if (isCardLive) score += 10_000;
 
             if (isIsl) {
                 score += 3_000;
+            } else if (isILeague) {
+                score += 2_500;
             } else if (isIndia) {
-                score += 2_000; // Priority 2: Indian football team
+                score += 2_000;
             } else {
-                score += 1_000; // Priority 3: Other football match
+                score += 1_000;
             }
 
             if (score > bestScore) {
@@ -579,9 +588,12 @@ public final class SportzfyAutoPilot {
             }
         }
 
-        if (!hasLiveCount && targetHome.isEmpty() && targetAway.isEmpty()) {
+        if (!hasLiveCount && !hasSpecificTarget) {
             navigating = false;
             notifyFailure("no_live_football_matches_in_sportzfy");
+        } else if (hasSpecificTarget && refreshedOnce && scrollAttempts >= 2 && (now - mainListFirstSeenAtMs) >= 15_000L) {
+            navigating = false;
+            notifyFailure("target_match_not_found:" + targetLabel);
         }
     }
 

@@ -175,6 +175,10 @@ public final class FootballScheduleService {
             if (a.priorityTier != b.priorityTier) {
                 return Integer.compare(a.priorityTier, b.priorityTier);
             }
+            boolean aEligible = a.isEligibleToStream(now);
+            boolean bEligible = b.isEligibleToStream(now);
+            if (aEligible != bEligible) return aEligible ? -1 : 1;
+
             boolean aLive = a.isExplicitlyLive();
             boolean bLive = b.isExplicitlyLive();
             if (aLive != bLive) return aLive ? -1 : 1;
@@ -254,6 +258,18 @@ public final class FootballScheduleService {
                         title, home, away, seasonSlug, startMs, state, tier, rank);
 
                 FootballMatch prev = out.get(match.eventId);
+                if (prev != null) {
+                    // Never allow a lower priority tier to overwrite an authoritative higher tier
+                    if (prev.priorityTier < match.priorityTier) {
+                        if (match.isExplicitlyLive() && !prev.isExplicitlyLive()) {
+                            out.put(match.eventId, new FootballMatch(
+                                    prev.eventId, prev.title, prev.homeTeam, prev.awayTeam,
+                                    prev.competitionHint, prev.startTimeMs, match.state,
+                                    prev.priorityTier, prev.competitionRank));
+                        }
+                        continue;
+                    }
+                }
                 if (prev == null || match.priorityTier < prev.priorityTier || (match.isExplicitlyLive() && !prev.isExplicitlyLive())) {
                     out.put(match.eventId, match);
                 }
@@ -275,16 +291,28 @@ public final class FootballScheduleService {
         if (forceTier == TIER_ISL) return TIER_ISL;
         if (forceTier == TIER_ILEAGUE) return TIER_ILEAGUE;
 
-        String joined = (home + " " + away + " " + title + " " + compHint).toLowerCase(Locale.ROOT);
+        // Authoritative competition ID and competition hint checks MUST take priority over team keywords!
+        // ESPN UID pattern: s:600~l:18505~... is I-League (ind.2); s:600~l:18504~/18506~ is ISL (ind.1)
+        if (uid != null && (uid.contains("~l:18505~") || uid.contains("ind.2"))) {
+            return TIER_ILEAGUE;
+        }
+        if (compHint != null && compHint.toLowerCase(Locale.ROOT).contains("ind.2")) {
+            return TIER_ILEAGUE;
+        }
+        if (uid != null && (uid.contains("~l:18504~") || uid.contains("~l:18506~") || uid.contains("ind.1"))) {
+            return TIER_ISL;
+        }
+        if (compHint != null && compHint.toLowerCase(Locale.ROOT).contains("ind.1")) {
+            return TIER_ISL;
+        }
+
+        String joined = (home + " " + away + " " + title + " " + (compHint != null ? compHint : "")).toLowerCase(Locale.ROOT);
         // Priority 1: ISL teams
         for (String club : ISL_TEAM_KEYWORDS) {
             if (joined.contains(club)) return TIER_ISL;
         }
 
         // Priority 2: I-League teams
-        if (uid != null && uid.contains("~l:18505~")) {
-            return TIER_ILEAGUE;
-        }
         for (String club : I_LEAGUE_KEYWORDS) {
             if (joined.contains(club)) return TIER_ILEAGUE;
         }

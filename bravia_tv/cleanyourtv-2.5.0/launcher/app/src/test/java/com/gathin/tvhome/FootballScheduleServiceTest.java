@@ -25,6 +25,25 @@ public class FootballScheduleServiceTest {
                 0, "Rajasthan United FC", "Chanmari FC",
                 "Rajasthan United FC vs Chanmari FC", "regular-season", "s:600~l:18505~e:401930691"));
 
+        // Crucial bug fix verification: Mohammedan SC in an I-League competition (l:18505 or ind.2)
+        // MUST be classified as TIER_ILEAGUE (Tier 2), NEVER TIER_ISL (Tier 1)!
+        assertEquals(FootballScheduleService.TIER_ILEAGUE, FootballScheduleService.classifyTier(
+                0, "Gokulam Kerala FC", "Mohammedan SC",
+                "Gokulam Kerala FC at Mohammedan SC", "regular-season", "s:600~l:18505~e:401930690"));
+
+        assertEquals(FootballScheduleService.TIER_ILEAGUE, FootballScheduleService.classifyTier(
+                0, "Mohammedan SC", "Real Kashmir FC",
+                "Mohammedan SC vs Real Kashmir FC", "ind.2", ""));
+
+        // When Mohammedan SC plays in ISL (ind.1 or l:18504/18506), it is TIER_ISL (Tier 1)
+        assertEquals(FootballScheduleService.TIER_ISL, FootballScheduleService.classifyTier(
+                0, "Mohammedan SC", "Mumbai City FC",
+                "Mohammedan SC vs Mumbai City FC", "ind.1", "s:600~l:18504~e:401930100"));
+
+        assertEquals(FootballScheduleService.TIER_ISL, FootballScheduleService.classifyTier(
+                0, "Bengaluru FC", "Mumbai City FC",
+                "Bengaluru FC vs Mumbai City FC", "ind.1", "s:600~l:18504~e:401930101"));
+
         assertEquals(FootballScheduleService.TIER_INDIA, FootballScheduleService.classifyTier(
                 0, "India", "Maldives",
                 "India vs Maldives", "group-stage", "s:600~l:18914~e:401932726"));

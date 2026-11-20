@@ -226,8 +226,12 @@ public class HomeKeyService extends AccessibilityService {
                         return;
                     }
                     if (SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().isNavigating()
-                            || isStreamingAppInForeground(this)) {
-                        Log.i(TAG, "Streaming app or Auto-Pilot active, skipping home redirect");
+                            || isStreamingAppInForeground(this)
+                            || SmartMatchDirector.getInstance(this).hasActiveMatch()) {
+                        Log.i(TAG, "Streaming app or Auto-Pilot or active match present, skipping home redirect");
+                        if (SmartMatchDirector.getInstance(this).hasActiveMatch()) {
+                            SmartMatchDirector.getInstance(this).verifyAndRestoreActiveHdmiStream();
+                        }
                         return;
                     }
                     Log.i(TAG, "Fire OS stock launcher appeared (" + pkgStr + " / " + clsStr + ") -> Redirecting to custom launcher");
