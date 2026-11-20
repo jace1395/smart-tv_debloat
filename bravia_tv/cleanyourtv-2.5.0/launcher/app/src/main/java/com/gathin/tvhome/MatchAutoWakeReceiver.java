@@ -86,16 +86,53 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
             Log.w(TAG, "Native CATEGORY_HOME launch failed: " + e.getMessage());
         }
 
-        // Step 4: Fire Amazon Device Control Service Intent (Amazon's proprietary CEC activator)
+        // Step 4: Direct PlaybackClient.oneTouchPlay reflection
+        triggerOneTouchPlay(context);
+    }
+
+    /**
+     * Checks whether Fire TV Stick is currently the active HDMI source on the TV.
+     */
+    public static boolean isHdmiActiveSource(Context context) {
+        // Method 1: Check dumpsys hdmi_control for mIsActiveSource
         try {
-            Intent amzIntent = new Intent("com.amazon.tv.devicecontrol.ACTION_ACTIVATE");
-            amzIntent.setPackage("com.amazon.tv.devicecontrol");
-            context.startService(amzIntent);
-            Log.i(TAG, "assertHdmiActiveSource: com.amazon.tv.devicecontrol service intent sent.");
+            Process process = Runtime.getRuntime().exec("dumpsys hdmi_control");
+            java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(process.getInputStream()));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains("mIsActiveSource: true")) {
+                    return true;
+                }
+                if (line.contains("mIsActiveSource: false")) {
+                    return false;
+                }
+            }
         } catch (Exception ignored) {}
 
-        // Step 5: Direct PlaybackClient.oneTouchPlay reflection
-        triggerOneTouchPlay(context);
+        // Method 2: Check HdmiPlaybackClient getActiveSource via reflection
+        try {
+            Object hdmiManager = context.getSystemService("hdmi_control");
+            if (hdmiManager != null) {
+                java.lang.reflect.Method getClient = hdmiManager.getClass().getMethod("getPlaybackClient");
+                Object client = getClient.invoke(hdmiManager);
+                if (client != null) {
+                    java.lang.reflect.Method getActiveSource = client.getClass().getMethod("getActiveSource");
+                    Object activeSource = getActiveSource.invoke(client);
+                    if (activeSource != null) {
+                        java.lang.reflect.Method getLogicalAddr = activeSource.getClass().getMethod("getLogicalAddress");
+                        Object addr = getLogicalAddr.invoke(activeSource);
+                        if (addr instanceof Integer && ((Integer) addr) == 4) {
+                            return true;
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        return true;
     }
 
     /**
@@ -104,20 +141,6 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
      * WITHOUT pressing Home, starting activities, or touching the playing video.
      */
     public static void assertHdmiActiveSourceSilent(Context context) {
-        try {
-            Intent amzIntent = new Intent("com.amazon.tv.devicecontrol.ACTION_ACTIVATE");
-            amzIntent.setPackage("com.amazon.tv.devicecontrol");
-            context.startService(amzIntent);
-            Log.d(TAG, "assertHdmiActiveSourceSilent: com.amazon.tv.devicecontrol ACTION_ACTIVATE sent.");
-        } catch (Exception ignored) {}
-
-        try {
-            Intent turnOnIntent = new Intent("amazon.intent.action.TURN_TV_ON");
-            turnOnIntent.setPackage("com.amazon.tv.devicecontrol");
-            context.sendBroadcast(turnOnIntent);
-            Log.d(TAG, "assertHdmiActiveSourceSilent: TURN_TV_ON broadcast sent.");
-        } catch (Exception ignored) {}
-
         triggerOneTouchPlay(context);
     }
 

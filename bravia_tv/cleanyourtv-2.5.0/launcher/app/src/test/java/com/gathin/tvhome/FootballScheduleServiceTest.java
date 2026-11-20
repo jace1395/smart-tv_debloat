@@ -10,24 +10,36 @@ public class FootballScheduleServiceTest {
     @Test
     public void tierPriorityClassification() {
         assertEquals(FootballScheduleService.TIER_ISL, FootballScheduleService.classifyTier(
-                true, "Mohun Bagan Super Giant", "Kerala Blasters",
+                FootballScheduleService.TIER_ISL, "Mohun Bagan Super Giant", "Kerala Blasters",
                 "Mohun Bagan Super Giant vs Kerala Blasters", "ind.1", ""));
 
         assertEquals(FootballScheduleService.TIER_ISL, FootballScheduleService.classifyTier(
-                false, "East Bengal FC", "Bengaluru FC",
+                0, "East Bengal FC", "Bengaluru FC",
                 "East Bengal FC vs Bengaluru FC", "", ""));
 
+        assertEquals(FootballScheduleService.TIER_ILEAGUE, FootballScheduleService.classifyTier(
+                FootballScheduleService.TIER_ILEAGUE, "Gokulam Kerala FC", "Churchill Brothers",
+                "Gokulam Kerala FC vs Churchill Brothers", "ind.2", ""));
+
+        assertEquals(FootballScheduleService.TIER_ILEAGUE, FootballScheduleService.classifyTier(
+                0, "Rajasthan United FC", "Chanmari FC",
+                "Rajasthan United FC vs Chanmari FC", "regular-season", "s:600~l:18505~e:401930691"));
+
         assertEquals(FootballScheduleService.TIER_INDIA, FootballScheduleService.classifyTier(
-                false, "India", "Maldives",
+                0, "India", "Maldives",
                 "India vs Maldives", "group-stage", "s:600~l:18914~e:401932726"));
 
         assertEquals(FootballScheduleService.TIER_INDIA, FootballScheduleService.classifyTier(
-                false, "New Zealand", "India",
+                0, "New Zealand", "India",
                 "New Zealand vs India", "2026-international-friendly", ""));
 
         assertEquals(FootballScheduleService.TIER_OTHER_FOOTBALL, FootballScheduleService.classifyTier(
-                false, "Bangladesh", "Sri Lanka",
+                0, "Bangladesh", "Sri Lanka",
                 "Bangladesh vs Sri Lanka", "group-stage", "s:600~l:18914~e:401932727"));
+
+        assertEquals(FootballScheduleService.TIER_OTHER_FOOTBALL, FootballScheduleService.classifyTier(
+                0, "Real Madrid", "Barcelona",
+                "Real Madrid vs Barcelona", "la-liga", ""));
     }
 
     @Test
@@ -43,6 +55,10 @@ public class FootballScheduleServiceTest {
         assertFalse(FootballScheduleService.isIslText("Iceland vs Israel"));
         assertTrue(FootballScheduleService.isIslText("Football || ISL Live"));
         assertTrue(FootballScheduleService.isIslText("Mumbai City vs FC Goa"));
+
+        assertFalse(FootballScheduleService.isILeagueText("Real Madrid vs Manchester City"));
+        assertTrue(FootballScheduleService.isILeagueText("Gokulam Kerala FC vs Rajasthan United"));
+        assertTrue(FootballScheduleService.isILeagueText("Churchill Brothers vs Dempo SC"));
     }
 
     @Test
@@ -53,9 +69,9 @@ public class FootballScheduleServiceTest {
                 kickoff, "pre", FootballScheduleService.TIER_INDIA, 4);
 
         assertFalse(preIndia.isEligibleToStream(kickoff - 30 * 60_000L)); // 30 min early: DO NOT launch/switch
-        assertFalse(preIndia.isEligibleToStream(kickoff - 8 * 60_000L));  // 8 min early: not eligible yet
-        assertTrue(preIndia.isEligibleToStream(kickoff - 7 * 60_000L));   // Exactly 7 min early: ELIGIBLE!
-        assertTrue(preIndia.isEligibleToStream(kickoff - 5 * 60_000L));   // 5 min early: eligible
+        assertFalse(preIndia.isEligibleToStream(kickoff - 6 * 60_000L));  // 6 min early: not eligible yet
+        assertTrue(preIndia.isEligibleToStream(kickoff - 5 * 60_000L));   // Exactly 5 min early: ELIGIBLE!
+        assertTrue(preIndia.isEligibleToStream(kickoff - 3 * 60_000L));   // 3 min early: eligible
         assertTrue(preIndia.isEligibleToStream(kickoff + 120_000L));       // 2 min after kickoff: eligible
         assertFalse(preIndia.isEligibleToStream(kickoff + 130 * 60_000L)); // 130 min later: match cycle over
 

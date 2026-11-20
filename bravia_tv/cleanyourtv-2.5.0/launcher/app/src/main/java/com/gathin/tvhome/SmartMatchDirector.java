@@ -60,7 +60,9 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     private String activeMatchKey = null;
     private int activeMatchTier = Integer.MAX_VALUE;
     private long activeLaunchTimeMs = 0L;
-    private String activePlatform = ""; // "web" or "sportzfy"
+    private String activePlatform = ""; // "youtube" or "sportzfy"
+    private String activeStreamUrl = null;
+    private FootballScheduleService.FootballMatch activeMatch = null;
 
     // Respect Uncle switching back to Tata Sky or pressing Back to Home
     private String userDismissedMatchKey = null;
@@ -151,18 +153,9 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         Log.i(TAG, "HDMI_PLUGGED changed: " + wasActive + " -> " + plugged);
 
         if (wasActive && !plugged && activeMatchKey != null) {
-            // TV switched away to Tata Sky while we had an active auto-directed match -> stop fighting Uncle!
-            long elapsedSinceLaunch = System.currentTimeMillis() - activeLaunchTimeMs;
-            if (elapsedSinceLaunch < 3 * 60 * 60_000L) {
-                userDismissedMatchKey = activeMatchKey;
-                userDismissedMatchTier = activeMatchTier;
-                userDismissedUntilMs = System.currentTimeMillis() + USER_DISMISS_MATCH_MS;
-                autoPilot.stopNavigation();
-                activeMatchKey = null;
-                activeMatchTier = Integer.MAX_VALUE;
-                activePlatform = "";
-                Log.i(TAG, "Uncle switched TV away -> respecting Tata Sky until new/higher match for key=" + userDismissedMatchKey);
-            }
+            // TV switched away from HDMI 1 while match is active -> automatically restore HDMI 1 in 2s
+            Log.w(TAG, "HDMI input switched away during match (" + activeMatchKey + ") -> Restoring HDMI 1 in 2s");
+            handler.postDelayed(this::verifyAndRestoreActiveHdmiStream, 2_000L);
         }
     }
 
@@ -213,9 +206,61 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             return;
         }
 
+        // --- Every-minute HDMI integrity check ---
+        // If a match is actively streaming, ensure HDMI 1 is active; if switched away, switch back!
+        if (activeMatchKey != null) {
+            verifyAndRestoreActiveHdmiStream();
+        }
+
         // Refresh ISL summary cache + evaluate priority football queue live from ESPN APIs
         IslLiveScoreService.fetchLiveScore(info -> {});
         FootballScheduleService.fetchPriorityQueueAsync(this::processFootballQueue);
+    }
+
+    public void verifyAndRestoreActiveHdmiStream() {
+        if (activeMatchKey == null) return;
+
+        boolean activeSource = MatchAutoWakeReceiver.isHdmiActiveSource(appContext);
+        if (!activeSource || !isHdmiActive) {
+            Log.w(TAG, "HDMI input switched away during match (" + activeMatchKey
+                    + ", isHdmiActive=" + isHdmiActive + ", activeSource=" + activeSource
+                    + ")! Restoring TV to HDMI 1 and resuming stream...");
+
+            // 1. Assert HDMI 1 Active Source
+            switchTvInputToFireStick();
+
+            // 2. Bring active stream back to foreground after CEC input switch settles
+            handler.postDelayed(() -> {
+                if (activeMatchKey != null) {
+                    if ("youtube".equals(activePlatform) && activeStreamUrl != null) {
+                        try {
+                            Intent ytIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(activeStreamUrl));
+                            ytIntent.setPackage("com.amazon.firetv.youtube");
+                            ytIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                            appContext.startActivity(ytIntent);
+                            Log.i(TAG, "Restored YouTube stream to foreground: " + activeStreamUrl);
+                        } catch (Exception e) {
+                            Log.w(TAG, "Failed restoring YouTube: " + e.getMessage());
+                        }
+                    } else if ("sportzfy".equals(activePlatform)) {
+                        try {
+                            Intent intent = appContext.getPackageManager().getLaunchIntentForPackage(SportzfyAutoPilot.PKG_SPORTZFY);
+                            if (intent != null) {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                appContext.startActivity(intent);
+                                Log.i(TAG, "Restored Sportzfy to foreground");
+                            }
+                        } catch (Exception e) {
+                            Log.w(TAG, "Failed restoring Sportzfy: " + e.getMessage());
+                        }
+                    }
+                }
+            }, 1500L);
+        }
     }
 
     private void processFootballQueue(List<FootballScheduleService.FootballMatch> queue) {
@@ -250,10 +295,12 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
                 activeMatchKey = null;
                 activeMatchTier = Integer.MAX_VALUE;
                 activePlatform = "";
+                activeStreamUrl = null;
+                activeMatch = null;
             }
         }
 
-        // Select best eligible live/kickoff-window match obeying Priority 1 > 2 > 3
+        // Select best eligible live/kickoff-window match obeying Priority 1 > 2 > 3 > 4
         FootballScheduleService.FootballMatch candidate = pickBestCandidate(queue, now);
         if (candidate == null) {
             if (pendingFailureFallbackReturn) {
@@ -274,15 +321,17 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         // Do not preempt an ongoing match!
         // "don't do tht when a match is playing let it get over and then only switch to the next football match!"
         if (activeMatchKey != null) {
-            // If the active match is ISL (Tier 1) or Indian Football Team (Tier 2), NOTHING can preempt it!
-            if (activeMatchTier <= FootballScheduleService.TIER_INDIA) {
-                Log.d(TAG, "Active Priority " + activeMatchTier + " match is playing (" + activeMatchKey + "). Holding stream until match is over.");
+            // Never preempt for same or lower priority (higher tier number)
+            if (candidate.priorityTier >= activeMatchTier) {
+                Log.d(TAG, "Current match playing (" + activeMatchKey + ", T" + activeMatchTier
+                        + "). Letting it finish before next T" + candidate.priorityTier + " match.");
                 return;
             }
-            // If the active match is Tier 3 (other football), only a strictly higher tier (Tier 1 ISL or Tier 2 India)
-            // can preempt it; never switch to another Tier 3 match while one is playing!
-            if (candidate.priorityTier >= activeMatchTier) {
-                Log.d(TAG, "Current match playing (" + activeMatchKey + "). Letting it finish before next T" + candidate.priorityTier + " match.");
+            // If the active match is ISL (Tier 1), I-League (Tier 2), or Indian National Team (Tier 3),
+            // NOTHING can preempt it until it is finished!
+            if (activeMatchTier <= FootballScheduleService.TIER_INDIA) {
+                Log.d(TAG, "Active Priority " + activeMatchTier + " match is playing (" + activeMatchKey
+                        + "). Holding stream until match is over.");
                 return;
             }
         }
@@ -304,17 +353,17 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         for (FootballScheduleService.FootballMatch m : queue) {
             if (m.isFinished()) continue;
 
-            // Must be within 7 minutes before kickoff or actively live
+            // Must be within 5 minutes before kickoff or actively live
             if (!m.isEligibleToStream(now)) continue;
 
             Long cd = matchRetryCooldownUntil.get(m.queueKey());
             if (cd != null && now < cd) continue;
 
-            // If this is a Tier 3 ("other football teams") match, ensure a higher priority Tier 1 (ISL)
-            // or Tier 2 (Indian football team) match is not active or scheduled to start within the next 45 minutes!
+            // If this is a Tier 4 ("other football teams") match, ensure a higher priority Tier 1 (ISL),
+            // Tier 2 (I-League), or Tier 3 (Indian football team) match is not active or scheduled to start within 45 minutes!
             if (m.priorityTier >= FootballScheduleService.TIER_OTHER_FOOTBALL) {
                 if (isHigherPriorityMatchActiveOrUpcoming(queue, now, m.priorityTier)) {
-                    Log.d(TAG, "Holding queue: Higher priority match (ISL/India) active or kicking off soon. Suppressing T3: " + m.title);
+                    Log.d(TAG, "Holding queue: Higher priority match (ISL/I-League/India) active or kicking off soon. Suppressing T4: " + m.title);
                     continue;
                 }
             }
@@ -368,15 +417,16 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     }
 
     private void launchPriorityMatch(FootballScheduleService.FootballMatch match) {
+        activeMatch = match;
         activeMatchKey = match.queueKey();
         activeMatchTier = match.priorityTier;
         activeLaunchTimeMs = System.currentTimeMillis();
 
-        // 7 minutes before match starts: switch TV input from Tata Sky to Fire Stick and immediately open stream
-        Log.i(TAG, "Directing 7-minute pre-match stream for: " + match.title + " (T" + match.priorityTier + ")");
+        // 5 minutes before match starts: switch TV input from Tata Sky to Fire Stick and immediately open stream
+        Log.i(TAG, "Directing 5-minute pre-match stream for: " + match.title + " (T" + match.priorityTier + ")");
         switchTvInputToFireStick();
 
-        // Delay 1200ms for HDMI CEC input switch to settle, then IMMEDIATELY open Sportzfy/stream
+        // Delay 1200ms for HDMI CEC input switch to settle, then IMMEDIATELY open YouTube/Sportzfy
         handler.postDelayed(() -> dispatchMatchStream(match), 1200L);
     }
 
@@ -398,16 +448,16 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     private void switchTvInputToFireStick() {
         Log.i(TAG, "Asserting HDMI 1 Active Source (switching TV from Tata Sky -> Fire Stick)");
         wakeFireStickScreen();
-        MatchAutoWakeReceiver.assertHdmiActiveSourceSilent(appContext);
+        MatchAutoWakeReceiver.assertHdmiActiveSource(appContext);
     }
 
     private void dispatchMatchStream(FootballScheduleService.FootballMatch match) {
-        // Priority 1 (ISL): Prefer zero-ad official English @IndianSuperLeague YouTube stream in WebStreamActivity;
-        // if not live on YouTube, seamlessly fall back to Sportzfy Auto-Pilot!
+        // Priority 1 (ISL): Open official English YouTube stream (com.amazon.firetv.youtube) directly.
+        // If not live on YouTube, seamlessly fall back to Sportzfy Auto-Pilot!
         if (match.priorityTier == FootballScheduleService.TIER_ISL) {
             IslStreamResolver.checkLiveStreamStatus(match.title, (isLive, streamUrl) -> {
-                if (isLive && streamUrl != null && !streamUrl.contains("/results?")) {
-                    openWebStreamPlayer(match, streamUrl);
+                if (streamUrl != null && !streamUrl.contains("/results?")) {
+                    openYouTubeStreamPlayer(match, streamUrl);
                 } else {
                     Log.i(TAG, "Official YouTube ISL stream not live; trying Sportzfy for " + match.title);
                     openSportzfyWithAutoPilot(match);
@@ -416,20 +466,34 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             return;
         }
 
-        // Priority 2 (Indian Football Team) & Priority 3 (Other Football):
+        // Priority 2 (I-League), Priority 3 (Indian Football Team), Priority 4 (Other Football):
         // Use Sportzfy Auto-Pilot (verified Football cards + pre-stream ad/X closer + multi-server player failover).
         openSportzfyWithAutoPilot(match);
     }
 
-    private void openWebStreamPlayer(FootballScheduleService.FootballMatch match, String url) {
-        activePlatform = "web";
+    private void openYouTubeStreamPlayer(FootballScheduleService.FootballMatch match, String url) {
+        activePlatform = "youtube";
+        activeStreamUrl = url;
         activeLaunchTimeMs = System.currentTimeMillis();
-        Intent webIntent = new Intent(appContext, WebStreamActivity.class);
-        webIntent.putExtra(WebStreamActivity.EXTRA_URL, url);
-        webIntent.putExtra(WebStreamActivity.EXTRA_TITLE, match.title);
-        webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        appContext.startActivity(webIntent);
-        Log.i(TAG, "Launched WebStreamActivity for: " + match.title);
+        HomeKeyService.sCurrentStreamingMatch = match.title;
+
+        try {
+            Intent ytIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            ytIntent.setPackage("com.amazon.firetv.youtube");
+            ytIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            appContext.startActivity(ytIntent);
+            Log.i(TAG, "Launched official English YouTube TV stream for: " + match.title + " -> " + url);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed launching com.amazon.firetv.youtube, trying generic intent: " + e.getMessage());
+            try {
+                Intent generic = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                generic.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                appContext.startActivity(generic);
+            } catch (Exception ex) {
+                Log.e(TAG, "Failed launching YouTube app, falling back to Sportzfy: " + ex.getMessage());
+                openSportzfyWithAutoPilot(match);
+            }
+        }
     }
 
     private void openSportzfyWithAutoPilot(FootballScheduleService.FootballMatch match) {
@@ -477,6 +541,8 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             activeMatchKey = null;
             activeMatchTier = Integer.MAX_VALUE;
             activePlatform = "";
+            activeStreamUrl = null;
+            activeMatch = null;
         }
         // Immediately check next queued football match so screen never stays dead!
         pendingFailureFallbackReturn = true;

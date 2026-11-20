@@ -28,25 +28,29 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * Fetches live & scheduled football matches across ISL, Indian National Team (SAFF/FIFA/AFC),
+ * Fetches live & scheduled football matches across ISL, I-League, Indian National Team (SAFF/FIFA/AFC),
  * and global pro football competitions using ESPN public scoreboards, ranking them strictly by:
  *   Tier 1: ISL teams
- *   Tier 2: Indian football team
- *   Tier 3: Other football teams (continuous queue)
+ *   Tier 2: I-League teams
+ *   Tier 3: Indian football team (National team)
+ *   Tier 4: Other football teams (continuous queue)
  */
 public final class FootballScheduleService {
     private static final String TAG = "FootballScheduleSvc";
 
     public static final int TIER_ISL = 1;
-    public static final int TIER_INDIA = 2;
-    public static final int TIER_OTHER_FOOTBALL = 3;
+    public static final int TIER_ILEAGUE = 2;
+    public static final int TIER_INDIA = 3;
+    public static final int TIER_OTHER_FOOTBALL = 4;
 
     private static final String ISL_SCOREBOARD =
             "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard";
+    private static final String ILEAGUE_SCOREBOARD =
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.2/scoreboard";
     private static final String ALL_SCOREBOARD_FMT =
             "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=%s";
 
-    public static final long PRE_KICKOFF_LEAD_MS = 7 * 60 * 1000L; // Exactly 7 minutes before kickoff
+    public static final long PRE_KICKOFF_LEAD_MS = 5 * 60 * 1000L; // Exactly 5 minutes before kickoff
     public static final long MATCH_WINDOW_MS = 115L * 60L * 1000L; // ~115 mins from kickoff
     private static final Pattern INDIA_WORD_PATTERN =
             Pattern.compile("\\bindia(n)?\\b", Pattern.CASE_INSENSITIVE);
@@ -58,6 +62,13 @@ public final class FootballScheduleService {
             "bengaluru", "fc goa", "odisha", "northeast united", "jamshedpur",
             "chennaiyin", "punjab", "mohammedan", "inter kashi", "sporting club delhi",
             "hyderabad", "indian super league"
+    };
+
+    private static final String[] I_LEAGUE_KEYWORDS = {
+            "i-league", "i league", "gokulam kerala", "churchill brothers",
+            "real kashmir", "rajasthan united", "aizawl", "sreenidi deccan",
+            "shillong lajong", "namdhari", "sc bengaluru", "dempo",
+            "delhi fc", "neroca", "trau", "chanmari", "kenkre"
     };
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
@@ -87,7 +98,7 @@ public final class FootballScheduleService {
             this.competitionRank = competitionRank;
         }
 
-        public static final long PRE_KICKOFF_LEAD_MS = 7 * 60 * 1000L; // 7 minutes before kickoff
+        public static final long PRE_KICKOFF_LEAD_MS = 5 * 60 * 1000L; // 5 minutes before kickoff
         public static final long MATCH_DURATION_MS = 115L * 60L * 1000L; // ~115 mins match duration
 
         public String queueKey() {
@@ -104,7 +115,7 @@ public final class FootballScheduleService {
 
         /**
          * Match is in the active streaming window:
-         * Starts exactly 7 minutes before kickoff and stays eligible until full match duration ends.
+         * Starts exactly 5 minutes before kickoff and stays eligible until full match duration ends.
          */
         public boolean isEligibleToStream(long nowMs) {
             if (isFinished()) return false;
@@ -146,14 +157,17 @@ public final class FootballScheduleService {
         Map<String, FootballMatch> byId = new LinkedHashMap<>();
 
         // 1. Authoritative ISL endpoint (Tier 1)
-        fetchUrlIntoMap(ISL_SCOREBOARD, true, byId);
+        fetchUrlIntoMap(ISL_SCOREBOARD, TIER_ISL, byId);
 
-        // 2. Global soccer scoreboard for yesterday + today IST (captures late UTC + today's matches)
+        // 2. Authoritative I-League endpoint (Tier 2)
+        fetchUrlIntoMap(ILEAGUE_SCOREBOARD, TIER_ILEAGUE, byId);
+
+        // 3. Global soccer scoreboard for yesterday + today IST (captures late UTC + today's matches)
         ZoneId ist = ZoneId.of("Asia/Kolkata");
         LocalDate todayIst = LocalDate.now(ist);
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyyMMdd", Locale.US);
-        fetchUrlIntoMap(String.format(Locale.US, ALL_SCOREBOARD_FMT, todayIst.minusDays(1).format(fmt)), false, byId);
-        fetchUrlIntoMap(String.format(Locale.US, ALL_SCOREBOARD_FMT, todayIst.format(fmt)), false, byId);
+        fetchUrlIntoMap(String.format(Locale.US, ALL_SCOREBOARD_FMT, todayIst.minusDays(1).format(fmt)), 0, byId);
+        fetchUrlIntoMap(String.format(Locale.US, ALL_SCOREBOARD_FMT, todayIst.format(fmt)), 0, byId);
 
         List<FootballMatch> list = new ArrayList<>(byId.values());
         long now = System.currentTimeMillis();
@@ -177,7 +191,7 @@ public final class FootballScheduleService {
         return list;
     }
 
-    private static void fetchUrlIntoMap(String urlStr, boolean forceIsl, Map<String, FootballMatch> out) {
+    private static void fetchUrlIntoMap(String urlStr, int forceTier, Map<String, FootballMatch> out) {
         String body = httpGet(urlStr);
         if (body == null || body.isEmpty()) return;
         try {
@@ -232,7 +246,7 @@ public final class FootballScheduleService {
 
                 String uid = ev.optString("uid", "");
                 String title = home + " vs " + away;
-                int tier = classifyTier(forceIsl, home, away, title, seasonSlug, uid);
+                int tier = classifyTier(forceTier, home, away, title, seasonSlug, uid);
                 int rank = scoreCompetitionRank(seasonSlug, uid, home, away);
 
                 FootballMatch match = new FootballMatch(
@@ -256,20 +270,44 @@ public final class FootballScheduleService {
                 || seasonSlug.contains("club-friendly");
     }
 
-    public static int classifyTier(boolean forceIsl, String home, String away,
+    public static int classifyTier(int forceTier, String home, String away,
                                    String title, String compHint, String uid) {
+        if (forceTier == TIER_ISL) return TIER_ISL;
+        if (forceTier == TIER_ILEAGUE) return TIER_ILEAGUE;
+
         String joined = (home + " " + away + " " + title + " " + compHint).toLowerCase(Locale.ROOT);
-        if (forceIsl) return TIER_ISL;
+        // Priority 1: ISL teams
         for (String club : ISL_TEAM_KEYWORDS) {
             if (joined.contains(club)) return TIER_ISL;
         }
+
+        // Priority 2: I-League teams
+        if (uid != null && uid.contains("~l:18505~")) {
+            return TIER_ILEAGUE;
+        }
+        for (String club : I_LEAGUE_KEYWORDS) {
+            if (joined.contains(club)) return TIER_ILEAGUE;
+        }
+
+        // Priority 3: Indian Football National Team
         if (isIndiaTeam(home) || isIndiaTeam(away) || INDIA_WORD_PATTERN.matcher(title).find()) {
             return TIER_INDIA;
         }
         if (uid != null && uid.contains("~l:18914~") && INDIA_WORD_PATTERN.matcher(joined).find()) {
             return TIER_INDIA;
         }
+
+        // Priority 4: Other football matches
         return TIER_OTHER_FOOTBALL;
+    }
+
+    public static boolean isILeagueText(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String club : I_LEAGUE_KEYWORDS) {
+            if (lower.contains(club)) return true;
+        }
+        return false;
     }
 
     public static boolean isIslText(String text) {
