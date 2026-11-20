@@ -138,26 +138,21 @@ public class HomeKeyService extends AccessibilityService {
 
     private void launchHome() {
         try {
-            Intent home = new Intent(Intent.ACTION_MAIN)
+            Intent direct = new Intent(this, MainActivity.class)
                     .addCategory(Intent.CATEGORY_HOME)
-                    .setPackage(getPackageName())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
-                    this,
-                    0,
-                    home,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M ? android.app.PendingIntent.FLAG_IMMUTABLE : 0)
-            );
-            pi.send();
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(direct);
         } catch (Exception e) {
             try {
-                Intent direct = new Intent(this, MainActivity.class)
+                Intent home = new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_HOME)
+                        .setPackage(getPackageName())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                startActivity(direct);
+                startActivity(home);
             } catch (Exception ignored) {}
         }
     }
@@ -230,16 +225,14 @@ public class HomeKeyService extends AccessibilityService {
                         Log.i(TAG, "Amazon Settings opened (" + clsStr + "), allowing user to stay in settings");
                         return;
                     }
-                    if ("com.amazon.firehomestarter".equals(pkgStr) || clsStr.contains("HomeActivity") || clsStr.contains("BuellerApplication")) {
-                        if (SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().isNavigating()
-                                || isStreamingAppInForeground(this)) {
-                            Log.i(TAG, "Streaming app or Auto-Pilot active, skipping home redirect");
-                            return;
-                        }
-                        Log.i(TAG, "Fire OS stock launcher appeared (" + pkgStr + " / " + clsStr + ") -> Redirecting to custom launcher");
-                        launchHome();
+                    if (SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().isNavigating()
+                            || isStreamingAppInForeground(this)) {
+                        Log.i(TAG, "Streaming app or Auto-Pilot active, skipping home redirect");
                         return;
                     }
+                    Log.i(TAG, "Fire OS stock launcher appeared (" + pkgStr + " / " + clsStr + ") -> Redirecting to custom launcher");
+                    launchHome();
+                    return;
                 }
             }
 
