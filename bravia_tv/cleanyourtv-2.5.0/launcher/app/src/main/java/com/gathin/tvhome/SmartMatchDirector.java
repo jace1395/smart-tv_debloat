@@ -232,49 +232,54 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     public void verifyAndRestoreActiveHdmiStream() {
         if (activeMatchKey == null) return;
 
-        boolean activeSource = MatchAutoWakeReceiver.isHdmiActiveSource(appContext);
-        boolean streamInForeground = HomeKeyService.isStreamingAppInForeground(appContext);
+        // 1. If the streaming app (YouTube or Sportzfy) is currently in the foreground,
+        // it is playing peacefully: DO NOT touch HDMI, do NOT relaunch intents, DO NOT DO ANY DANCE!
+        if (HomeKeyService.isStreamingAppInForeground(appContext)) {
+            return;
+        }
 
-        if (!activeSource || !isHdmiActive || !streamInForeground) {
-            Log.w(TAG, "HDMI or stream obscured during match (" + activeMatchKey
-                    + ", isHdmiActive=" + isHdmiActive + ", activeSource=" + activeSource
-                    + ", streamInFg=" + streamInForeground + ")! Restoring stream to foreground...");
+        // 2. If user is intentionally on our custom launcher, leave them on the launcher!
+        if (isLauncherForeground) {
+            return;
+        }
 
-            // 1. Assert HDMI 1 Active Source silently without launching HOME activity
+        // 3. If TV HDMI was switched away (e.g. to Tata Sky), silently assert HDMI 1 Active Source
+        if (!isHdmiActive) {
+            Log.w(TAG, "TV HDMI switched away during match (" + activeMatchKey + ")! Restoring HDMI 1...");
             switchTvInputToFireStick();
+        }
 
-            // 2. Bring active stream back to foreground after CEC input switch settles
-            handler.postDelayed(() -> {
-                if (activeMatchKey != null) {
-                    if ("youtube".equals(activePlatform) && activeStreamUrl != null) {
-                        try {
-                            Intent ytIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(activeStreamUrl));
-                            ytIntent.setPackage("com.amazon.firetv.youtube");
-                            ytIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+        // 4. Neither launcher nor stream is in foreground: restore active stream
+        handler.postDelayed(() -> {
+            if (activeMatchKey != null && !isLauncherForeground && !HomeKeyService.isStreamingAppInForeground(appContext)) {
+                if ("youtube".equals(activePlatform) && activeStreamUrl != null) {
+                    try {
+                        Intent ytIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(activeStreamUrl));
+                        ytIntent.setPackage("com.amazon.firetv.youtube");
+                        ytIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        appContext.startActivity(ytIntent);
+                        Log.i(TAG, "Restored YouTube stream to foreground: " + activeStreamUrl);
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed restoring YouTube: " + e.getMessage());
+                    }
+                } else if ("sportzfy".equals(activePlatform)) {
+                    try {
+                        Intent intent = appContext.getPackageManager().getLaunchIntentForPackage(SportzfyAutoPilot.PKG_SPORTZFY);
+                        if (intent != null) {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                     | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                                     | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                            appContext.startActivity(ytIntent);
-                            Log.i(TAG, "Restored YouTube stream to foreground: " + activeStreamUrl);
-                        } catch (Exception e) {
-                            Log.w(TAG, "Failed restoring YouTube: " + e.getMessage());
+                            appContext.startActivity(intent);
+                            Log.i(TAG, "Restored Sportzfy to foreground");
                         }
-                    } else if ("sportzfy".equals(activePlatform)) {
-                        try {
-                            Intent intent = appContext.getPackageManager().getLaunchIntentForPackage(SportzfyAutoPilot.PKG_SPORTZFY);
-                            if (intent != null) {
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                appContext.startActivity(intent);
-                                Log.i(TAG, "Restored Sportzfy to foreground");
-                            }
-                        } catch (Exception e) {
-                            Log.w(TAG, "Failed restoring Sportzfy: " + e.getMessage());
-                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed restoring Sportzfy: " + e.getMessage());
                     }
                 }
-            }, 600L);
-        }
+            }
+        }, 1200L);
     }
 
     private void processFootballQueue(List<FootballScheduleService.FootballMatch> queue) {

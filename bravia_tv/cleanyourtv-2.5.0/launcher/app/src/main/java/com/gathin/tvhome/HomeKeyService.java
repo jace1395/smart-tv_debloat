@@ -122,10 +122,11 @@ public class HomeKeyService extends AccessibilityService {
 
     public static boolean performHome() {
         if (instance != null) {
-            Log.i(TAG, "Performing GLOBAL_ACTION_HOME to wake/assert HDMI 1 Active Source via system...");
-            return instance.performGlobalAction(GLOBAL_ACTION_HOME);
+            Log.i(TAG, "Launching custom launcher Home...");
+            instance.launchHome();
+            return true;
         }
-        Log.w(TAG, "HomeKeyService instance is null, cannot perform global home action.");
+        Log.w(TAG, "HomeKeyService instance is null, cannot perform home action.");
         return false;
     }
 
@@ -225,13 +226,8 @@ public class HomeKeyService extends AccessibilityService {
                         Log.i(TAG, "Amazon Settings opened (" + clsStr + "), allowing user to stay in settings");
                         return;
                     }
-                    if (SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().isNavigating()
-                            || isStreamingAppInForeground(this)
-                            || SmartMatchDirector.getInstance(this).hasActiveMatch()) {
-                        Log.i(TAG, "Streaming app or Auto-Pilot or active match present, skipping home redirect");
-                        if (SmartMatchDirector.getInstance(this).hasActiveMatch()) {
-                            SmartMatchDirector.getInstance(this).verifyAndRestoreActiveHdmiStream();
-                        }
+                    if (SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().isNavigating()) {
+                        Log.i(TAG, "Sportzfy Auto-Pilot active, skipping home redirect");
                         return;
                     }
                     Log.i(TAG, "Fire OS stock launcher appeared (" + pkgStr + " / " + clsStr + ") -> Redirecting to custom launcher");

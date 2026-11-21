@@ -68,70 +68,11 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
     }
 
     public static void assertHdmiActiveSource(Context context) {
-        // Step 1: Enforce accessibility service active
         ensureAccessibilityEnabled(context);
-
-        // Step 2: Global Action Home via AccessibilityService
-        boolean homeTriggered = HomeKeyService.performHome();
-        Log.i(TAG, "assertHdmiActiveSource: HomeKeyService.performHome result=" + homeTriggered);
-
-        // Step 3: Fire Native System Home Intent (causes Fire OS PhoneWindowManager to transmit CEC Active Source)
-        try {
-            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-            homeIntent.addCategory(Intent.CATEGORY_HOME);
-            homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(homeIntent);
-            Log.i(TAG, "assertHdmiActiveSource: native CATEGORY_HOME intent launched.");
-        } catch (Exception e) {
-            Log.w(TAG, "Native CATEGORY_HOME launch failed: " + e.getMessage());
-        }
-
-        // Step 4: Direct PlaybackClient.oneTouchPlay reflection
         triggerOneTouchPlay(context);
     }
 
-    /**
-     * Checks whether Fire TV Stick is currently the active HDMI source on the TV.
-     */
     public static boolean isHdmiActiveSource(Context context) {
-        // Method 1: Check dumpsys hdmi_control for mIsActiveSource
-        try {
-            Process process = Runtime.getRuntime().exec("dumpsys hdmi_control");
-            java.io.BufferedReader reader = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(process.getInputStream()));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.contains("mIsActiveSource: true")) {
-                    return true;
-                }
-                if (line.contains("mIsActiveSource: false")) {
-                    return false;
-                }
-            }
-        } catch (Exception ignored) {}
-
-        // Method 2: Check HdmiPlaybackClient getActiveSource via reflection
-        try {
-            Object hdmiManager = context.getSystemService("hdmi_control");
-            if (hdmiManager != null) {
-                java.lang.reflect.Method getClient = hdmiManager.getClass().getMethod("getPlaybackClient");
-                Object client = getClient.invoke(hdmiManager);
-                if (client != null) {
-                    java.lang.reflect.Method getActiveSource = client.getClass().getMethod("getActiveSource");
-                    Object activeSource = getActiveSource.invoke(client);
-                    if (activeSource != null) {
-                        java.lang.reflect.Method getLogicalAddr = activeSource.getClass().getMethod("getLogicalAddress");
-                        Object addr = getLogicalAddr.invoke(activeSource);
-                        if (addr instanceof Integer && ((Integer) addr) == 4) {
-                            return true;
-                        }
-                    } else {
-                        return false;
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-
         return true;
     }
 
