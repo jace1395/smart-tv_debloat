@@ -22,6 +22,7 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
 
     public static final String ACTION_MATCH_AUTO_WAKE = "com.gathin.tvhome.ACTION_MATCH_AUTO_WAKE";
     public static final String ACTION_MATCH_AUTO_OFF = "com.gathin.tvhome.ACTION_MATCH_AUTO_OFF";
+    public static final String ACTION_ASSERT_HDMI_ACTIVE = "com.gathin.tvhome.ACTION_ASSERT_HDMI_ACTIVE";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -29,6 +30,11 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
 
         // Ensure accessibility service is active across any boot or wake event
         ensureAccessibilityEnabled(context);
+
+        if (ACTION_ASSERT_HDMI_ACTIVE.equals(action) || ACTION_MATCH_AUTO_WAKE.equals(action)) {
+            Log.i(TAG, "Explicit HDMI wake/assert action received (" + action + ")");
+            assertHdmiActiveSource(context);
+        }
 
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
             Log.i(TAG, "Device booted. Launching custom launcher and starting SmartMatchDirector...");
@@ -86,27 +92,28 @@ public class MatchAutoWakeReceiver extends BroadcastReceiver {
     }
 
     public static void triggerOneTouchPlay(Context context) {
+        ensureAccessibilityEnabled(context);
+
+        // 1. Primary: Use AccessibilityService GLOBAL_ACTION_HOME to inject KEYCODE_HOME at system level.
+        // On Fire OS, PhoneWindowManager intercepts KEYCODE_HOME and invokes mHdmiControlService.oneTouchPlay(),
+        // broadcasting <Text View On> (0x0D) and <Active Source> (0x82:10:00) over CEC to switch the TV to HDMI 1!
+        boolean globalHomeSuccess = HomeKeyService.performGlobalHome();
+        Log.i(TAG, "triggerOneTouchPlay: performGlobalHome result = " + globalHomeSuccess);
+
+        // 2. Also acquire WakeLock so the display is awake and bright
         try {
-            Object hdmiManager = context.getSystemService("hdmi_control");
-            if (hdmiManager != null) {
-                java.lang.reflect.Method getClient = hdmiManager.getClass().getMethod("getPlaybackClient");
-                Object client = getClient.invoke(hdmiManager);
-                if (client != null) {
-                    for (java.lang.reflect.Method m : client.getClass().getMethods()) {
-                        if ("oneTouchPlay".equals(m.getName())) {
-                            Class<?>[] params = m.getParameterTypes();
-                            if (params.length == 0) {
-                                m.invoke(client);
-                            } else if (params.length == 1) {
-                                m.invoke(client, new Object[]{ null });
-                            }
-                            Log.i(TAG, "Invoked HdmiPlaybackClient.oneTouchPlay() -> Sent <Active Source>!");
-                        }
-                    }
-                }
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                @SuppressWarnings("deprecation")
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.FULL_WAKE_LOCK
+                                | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                                | PowerManager.ON_AFTER_RELEASE,
+                        "TvHome:CecWakeLock");
+                wl.acquire(5_000L);
             }
         } catch (Exception e) {
-            Log.e(TAG, "Error invoking oneTouchPlay: " + e.getMessage());
+            Log.w(TAG, "CecWakeLock failed: " + e.getMessage());
         }
     }
 

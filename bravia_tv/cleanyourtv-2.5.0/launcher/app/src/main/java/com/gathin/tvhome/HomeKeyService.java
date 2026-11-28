@@ -120,6 +120,17 @@ public class HomeKeyService extends AccessibilityService {
         return false;
     }
 
+    public static boolean performGlobalHome() {
+        if (instance != null) {
+            Log.i(TAG, "Performing GLOBAL_ACTION_HOME to assert HDMI 1 Active Source over CEC...");
+            boolean success = instance.performGlobalAction(GLOBAL_ACTION_HOME);
+            Log.i(TAG, "performGlobalAction(GLOBAL_ACTION_HOME) returned " + success);
+            return success;
+        }
+        Log.w(TAG, "HomeKeyService instance is null, cannot perform global home action.");
+        return false;
+    }
+
     public static boolean performHome() {
         if (instance != null) {
             Log.i(TAG, "Launching custom launcher Home...");

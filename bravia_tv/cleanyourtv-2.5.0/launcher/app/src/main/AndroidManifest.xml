@@ -153,6 +153,7 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="com.gathin.tvhome.ACTION_MATCH_AUTO_WAKE" />
                 <action android:name="com.gathin.tvhome.ACTION_MATCH_AUTO_OFF" />
+                <action android:name="com.gathin.tvhome.ACTION_ASSERT_HDMI_ACTIVE" />
             </intent-filter>
         </receiver>
     </application>

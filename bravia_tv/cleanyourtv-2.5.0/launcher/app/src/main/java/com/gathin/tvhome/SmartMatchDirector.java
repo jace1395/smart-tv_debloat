@@ -232,26 +232,22 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     public void verifyAndRestoreActiveHdmiStream() {
         if (activeMatchKey == null) return;
 
-        // 1. If the streaming app (YouTube or Sportzfy) is currently in the foreground,
-        // it is playing peacefully: DO NOT touch HDMI, do NOT relaunch intents, DO NOT DO ANY DANCE!
+        // 1. If TV HDMI is NOT active on HDMI 1 (e.g. on Tata Sky / HDMI 2),
+        // we MUST switch TV input to Fire Stick immediately!
+        if (!isHdmiActive) {
+            Log.w(TAG, "TV HDMI not active on HDMI 1 during match (" + activeMatchKey + ")! Restoring HDMI 1...");
+            switchTvInputToFireStick();
+        }
+
+        // 2. If the streaming app (YouTube or Sportzfy) is currently in the foreground,
+        // it is playing peacefully: DO NOT touch or relaunch playback intents!
         if (HomeKeyService.isStreamingAppInForeground(appContext)) {
             return;
         }
 
-        // 2. If user is intentionally on our custom launcher, leave them on the launcher!
-        if (isLauncherForeground) {
-            return;
-        }
-
-        // 3. If TV HDMI was switched away (e.g. to Tata Sky), silently assert HDMI 1 Active Source
-        if (!isHdmiActive) {
-            Log.w(TAG, "TV HDMI switched away during match (" + activeMatchKey + ")! Restoring HDMI 1...");
-            switchTvInputToFireStick();
-        }
-
-        // 4. Neither launcher nor stream is in foreground: restore active stream
+        // 3. Stream app dropped out of foreground: restore active stream after settle delay
         handler.postDelayed(() -> {
-            if (activeMatchKey != null && !isLauncherForeground && !HomeKeyService.isStreamingAppInForeground(appContext)) {
+            if (activeMatchKey != null && !HomeKeyService.isStreamingAppInForeground(appContext)) {
                 if ("youtube".equals(activePlatform) && activeStreamUrl != null) {
                     try {
                         Intent ytIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(activeStreamUrl));
@@ -279,7 +275,7 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
                     }
                 }
             }
-        }, 1200L);
+        }, 2200L);
     }
 
     private void processFootballQueue(List<FootballScheduleService.FootballMatch> queue) {
@@ -332,8 +328,16 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
 
         String candidateKey = candidate.queueKey();
 
-        // Already playing this match smoothly
+        // Check if we are already tracking this candidate match:
         if (candidateKey.equals(activeMatchKey)) {
+            boolean streamInForeground = HomeKeyService.isStreamingAppInForeground(appContext);
+            if (isHdmiActive && streamInForeground) {
+                // Truly active and playing smoothly on HDMI 1, nothing to do
+                return;
+            }
+            Log.i(TAG, "Candidate match " + candidateKey + " active but stream/HDMI not established (isHdmiActive="
+                    + isHdmiActive + ", streamInFg=" + streamInForeground + ") -> Enforcing HDMI switch & stream!");
+            verifyAndRestoreActiveHdmiStream();
             return;
         }
 
@@ -463,8 +467,8 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         Log.i(TAG, "Directing 5-minute pre-match stream for: " + match.title + " (T" + match.priorityTier + ")");
         switchTvInputToFireStick();
 
-        // Delay 1200ms for HDMI CEC input switch to settle, then IMMEDIATELY open YouTube/Sportzfy
-        handler.postDelayed(() -> dispatchMatchStream(match), 1200L);
+        // Delay 2000ms for HDMI CEC input switch & audio handshake to settle, then open YouTube/Sportzfy
+        handler.postDelayed(() -> dispatchMatchStream(match), 2000L);
     }
 
     @SuppressWarnings("deprecation")
