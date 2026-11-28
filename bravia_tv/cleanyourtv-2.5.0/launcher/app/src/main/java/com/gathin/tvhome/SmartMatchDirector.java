@@ -232,11 +232,14 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
     public void verifyAndRestoreActiveHdmiStream() {
         if (activeMatchKey == null) return;
 
-        // 1. If TV HDMI is NOT active on HDMI 1 (e.g. on Tata Sky / HDMI 2),
-        // we MUST switch TV input to Fire Stick immediately!
+        // 1. Only force-switch HDMI away from Tata Sky during ISL (Tier 1) games.
         if (!isHdmiActive) {
-            Log.w(TAG, "TV HDMI not active on HDMI 1 during match (" + activeMatchKey + ")! Restoring HDMI 1...");
-            switchTvInputToFireStick();
+            if (activeMatchTier == FootballScheduleService.TIER_ISL) {
+                Log.w(TAG, "TV HDMI not active during ISL match (" + activeMatchKey + ")! Restoring Fire Stick...");
+                switchTvInputToFireStick();
+            } else {
+                return;
+            }
         }
 
         // 2. If the streaming app (YouTube or Sportzfy) is currently in the foreground,
@@ -463,9 +466,14 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         activeMatchTier = match.priorityTier;
         activeLaunchTimeMs = System.currentTimeMillis();
 
-        // 5 minutes before match starts: switch TV input from Tata Sky to Fire Stick and immediately open stream
-        Log.i(TAG, "Directing 5-minute pre-match stream for: " + match.title + " (T" + match.priorityTier + ")");
-        switchTvInputToFireStick();
+        // Only force-switch TV input from Tata Sky to Fire Stick during ISL (Tier 1) games.
+        if (match.priorityTier == FootballScheduleService.TIER_ISL) {
+            Log.i(TAG, "Directing 5-minute pre-match stream for ISL: " + match.title);
+            switchTvInputToFireStick();
+        } else if (!isHdmiActive) {
+            Log.i(TAG, "Non-ISL match (" + match.title + ", T" + match.priorityTier + ") while TV is on Tata Sky -> skipping force-switch.");
+            return;
+        }
 
         // Delay 2000ms for HDMI CEC input switch & audio handshake to settle, then open YouTube/Sportzfy
         handler.postDelayed(() -> dispatchMatchStream(match), 2000L);
