@@ -51,7 +51,7 @@ public final class FootballScheduleService {
             "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=%s";
 
     public static final long PRE_KICKOFF_LEAD_MS = 5 * 60 * 1000L; // Exactly 5 minutes before kickoff
-    public static final long MATCH_WINDOW_MS = 115L * 60L * 1000L; // ~115 mins from kickoff
+    public static final long MATCH_WINDOW_MS = 145L * 60L * 1000L; // ~145 mins from kickoff (full match + injury time + stoppage)
     private static final Pattern INDIA_WORD_PATTERN =
             Pattern.compile("\\bindia(n)?\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern ISL_WORD_PATTERN =
@@ -99,7 +99,7 @@ public final class FootballScheduleService {
         }
 
         public static final long PRE_KICKOFF_LEAD_MS = 5 * 60 * 1000L; // 5 minutes before kickoff
-        public static final long MATCH_DURATION_MS = 115L * 60L * 1000L; // ~115 mins match duration
+        public static final long MATCH_DURATION_MS = 145L * 60L * 1000L; // ~145 mins match duration (2h 25m)
 
         public String queueKey() {
             return "T" + priorityTier + ":" + title.toLowerCase(Locale.ROOT).trim();

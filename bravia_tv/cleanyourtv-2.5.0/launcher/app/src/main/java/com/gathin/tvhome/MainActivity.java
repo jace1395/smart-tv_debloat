@@ -2264,9 +2264,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (isPackageInstalled(SportzfyAutoPilot.PKG_SPORTZFY)) {
                     Intent launchIntent = getPackageManager().getLaunchIntentForPackage(SportzfyAutoPilot.PKG_SPORTZFY);
                     if (launchIntent != null) {
-                        SmartMatchDirector.getInstance(this).getSportzfyAutoPilot().startBrowseFootball();
+                        FootballScheduleService.FootballMatch m = null;
+                        if (!cachedSportzfyMatches.isEmpty()) {
+                            if (currentSonyLivIndex < cachedSportzfyMatches.size()) {
+                                m = cachedSportzfyMatches.get(currentSonyLivIndex);
+                            } else {
+                                m = cachedSportzfyMatches.get(0);
+                            }
+                        }
+                        if (m != null) {
+                            SmartMatchDirector.getInstance(this).getSportzfyAutoPilot()
+                                    .startNavigation(m.homeTeam, m.awayTeam, m.title);
+                            Toast.makeText(this, "Opening live stream: " + m.title + "...", Toast.LENGTH_SHORT).show();
+                        } else {
+                            SmartMatchDirector.getInstance(this).getSportzfyAutoPilot()
+                                    .startAutoPlayLiveFootball();
+                            Toast.makeText(this, "Opening live Football stream...", Toast.LENGTH_SHORT).show();
+                        }
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                        Toast.makeText(this, "Opening Sportzfy Football (Live & Upcoming)...", Toast.LENGTH_SHORT).show();
                         startActivity(launchIntent);
                         return;
                     }

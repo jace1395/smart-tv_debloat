@@ -92,7 +92,8 @@ public class FootballScheduleServiceTest {
         assertTrue(preIndia.isEligibleToStream(kickoff - 5 * 60_000L));   // Exactly 5 min early: ELIGIBLE!
         assertTrue(preIndia.isEligibleToStream(kickoff - 3 * 60_000L));   // 3 min early: eligible
         assertTrue(preIndia.isEligibleToStream(kickoff + 120_000L));       // 2 min after kickoff: eligible
-        assertFalse(preIndia.isEligibleToStream(kickoff + 130 * 60_000L)); // 130 min later: match cycle over
+        assertTrue(preIndia.isEligibleToStream(kickoff + 120 * 60_000L)); // 120 min later (late 2nd half / stoppage): STILL eligible
+        assertFalse(preIndia.isEligibleToStream(kickoff + 150 * 60_000L)); // 150 min later: match cycle over (145m limit)
 
         FootballScheduleService.FootballMatch postIndia = new FootballScheduleService.FootballMatch(
                 "1", "India vs Maldives", "India", "Maldives", "group-stage",

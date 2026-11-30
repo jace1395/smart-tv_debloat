@@ -310,11 +310,27 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             if (finished) {
                 Log.i(TAG, "Active match finished: " + activeMatchKey + " -> Advancing queue to next match");
                 matchRetryCooldownUntil.put(activeMatchKey, now + 6 * 3600_000L);
+                boolean wasIsl = (activeMatchTier == FootballScheduleService.TIER_ISL);
                 activeMatchKey = null;
                 activeMatchTier = Integer.MAX_VALUE;
                 activePlatform = "";
                 activeStreamUrl = null;
                 activeMatch = null;
+
+                if (wasIsl) {
+                    // Check if another ISL match is already starting
+                    boolean anotherIslUpcoming = false;
+                    for (FootballScheduleService.FootballMatch m : queue) {
+                        if (m.priorityTier == FootballScheduleService.TIER_ISL && !m.isFinished() && m.isEligibleToStream(now)) {
+                            anotherIslUpcoming = true;
+                            break;
+                        }
+                    }
+                    if (!anotherIslUpcoming) {
+                        Log.i(TAG, "ISL match finished and no other ISL game active -> Releasing HDMI 1 back to Tata Sky / Standby");
+                        MatchAutoWakeReceiver.deactivateHdmiAndSleep(appContext);
+                    }
+                }
             }
         }
 
@@ -363,6 +379,11 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
                 activePlatform = "";
                 activeStreamUrl = null;
                 activeMatch = null;
+            } else if (activeMatchTier == FootballScheduleService.TIER_ISL) {
+                // NEVER interrupt or switch away from an ongoing ISL match!
+                Log.d(TAG, "Active Priority 1 ISL match is playing (" + activeMatchKey
+                        + "). Holding stream until match is fully over.");
+                return;
             } else if (candidate.priorityTier >= activeMatchTier) {
                 Log.d(TAG, "Current match playing (" + activeMatchKey + ", T" + activeMatchTier
                         + "). Letting it finish before next T" + candidate.priorityTier + " match.");
@@ -370,6 +391,10 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             } else if (activeMatchTier <= FootballScheduleService.TIER_INDIA) {
                 // Tier 2 or 3 match currently active; lower tier cannot preempt
                 Log.d(TAG, "Active Priority " + activeMatchTier + " match is playing (" + activeMatchKey
+                        + "). Holding stream until match is over.");
+                return;
+            } else {
+                Log.d(TAG, "Active match is playing (" + activeMatchKey + ", T" + activeMatchTier
                         + "). Holding stream until match is over.");
                 return;
             }
@@ -432,19 +457,40 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
 
     private boolean isCurrentMatchOver(long now, FootballScheduleService.FootballMatch activeState) {
         if (activeMatchKey == null) return true;
-        // 1. Confirmed completed by ESPN scoreboard
+
+        // 1. If ESPN scoreboard explicitly reports the match is currently live ("in"), it is NEVER over!
+        // Prevents premature cutoff during extra time, VAR delays, or long stoppage time.
+        if (activeState != null && activeState.isExplicitlyLive()) {
+            return false;
+        }
+
+        // 2. Confirmed completed by ESPN scoreboard ("post" / "final" / "ft")
         if (activeState != null && activeState.isFinished()) {
             return true;
         }
-        long durationMs = FootballScheduleService.FootballMatch.MATCH_DURATION_MS; // 115 mins
-        // 2. Full match duration elapsed from scheduled kickoff
+
+        long durationMs = FootballScheduleService.FootballMatch.MATCH_DURATION_MS; // 145 mins (2h 25m)
+
+        // 3. For ISL (Tier 1), protect Uncle's match at all costs:
+        // NEVER declare an active ISL match over before at least 145 mins have elapsed from kickoff/launch
+        // unless ESPN confirmed it is "post"!
+        if (activeMatchTier == FootballScheduleService.TIER_ISL) {
+            if (activeState != null && activeState.startTimeMs > 0) {
+                return now >= (activeState.startTimeMs + durationMs);
+            }
+            if (activeMatch != null && activeMatch.startTimeMs > 0) {
+                return now >= (activeMatch.startTimeMs + durationMs);
+            }
+            return (activeLaunchTimeMs > 0) && ((now - activeLaunchTimeMs) >= durationMs);
+        }
+
+        // 4. For other tiers:
         if (activeState != null && activeState.startTimeMs > 0 && now >= (activeState.startTimeMs + durationMs)) {
             return true;
         }
         if (activeMatch != null && activeMatch.startTimeMs > 0 && now >= (activeMatch.startTimeMs + durationMs)) {
             return true;
         }
-        // 3. Full match duration elapsed from launch time (115 mins)
         long elapsedSinceLaunch = now - activeLaunchTimeMs;
         if (activeLaunchTimeMs > 0 && elapsedSinceLaunch >= durationMs) {
             return true;

@@ -253,9 +253,8 @@ public class HomeKeyService extends AccessibilityService {
             }
 
             if (SportzfyAutoPilot.PKG_SPORTZFY.equals(pkgStr)) {
-                boolean windowChanged = (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
                 SmartMatchDirector.getInstance(this).getSportzfyAutoPilot()
-                        .onAccessibilityActivityOrContent(this, windowChanged);
+                        .onAccessibilityEvent(this, event);
             }
         }
     }
