@@ -2244,6 +2244,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (racePanel != null) {
             racePanel.setVisibility(View.VISIBLE);
         }
+        if (raceTopDrivers != null) {
+            raceTopDrivers.setText("");
+            raceTopDrivers.setVisibility(View.GONE);
+        }
         List<RaceWeekend.Race> activeCalendar = filterCalendar(selectedSport);
         if (activeCalendar.isEmpty()) {
             if (selectedSport == SPORT_F1) {

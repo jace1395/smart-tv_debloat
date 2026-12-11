@@ -131,6 +131,23 @@ public class RtspAuthProxy {
                                         authInfo[1] = mn.group(1);
                                     }
                                 }
+                                if (buf[0] != '$') {
+                                    String full = new String(buf, 0, n, StandardCharsets.ISO_8859_1);
+                                    if (full.contains("sprop-parameter-sets=")) {
+                                        int sep = full.indexOf("\r\n\r\n");
+                                        if (sep != -1) {
+                                            String headers = full.substring(0, sep);
+                                            String body = full.substring(sep + 4);
+                                            body = body.replaceAll("sprop-parameter-sets=[^;\\r\\n]+", "sprop-parameter-sets=Z0IAH5WoFAFuQA==,aM48gA==");
+                                            int newLen = body.getBytes(StandardCharsets.ISO_8859_1).length;
+                                            headers = headers.replaceAll("(?i)Content-Length:\\s*\\d+", "Content-Length: " + newLen);
+                                            byte[] rewritten = (headers + "\r\n\r\n" + body).getBytes(StandardCharsets.ISO_8859_1);
+                                            out.write(rewritten);
+                                            out.flush();
+                                            continue;
+                                        }
+                                    }
+                                }
                                 out.write(buf, 0, n);
                                 out.flush();
                             }
