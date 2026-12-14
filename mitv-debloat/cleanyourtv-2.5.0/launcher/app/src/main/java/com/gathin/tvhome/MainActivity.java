@@ -152,6 +152,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static final int SPORT_F1 = 1;
     private static final int SPORT_CAMERAS = 2;
     private int selectedSport = SPORT_FOOTBALL;
+    private String lastIslPrevSummary = "";
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
     private boolean showStats;
     private boolean shamsi;
@@ -2202,6 +2203,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (selectedSport != SPORT_FOOTBALL) return;
                 if (liveInfo != null) {
                     if (liveInfo.previousMatchSummary != null && !liveInfo.previousMatchSummary.isEmpty() && raceTopDrivers != null) {
+                        lastIslPrevSummary = liveInfo.previousMatchSummary;
                         raceTopDrivers.setText(liveInfo.previousMatchSummary);
                         raceTopDrivers.setVisibility(View.VISIBLE);
                     }
@@ -2245,8 +2247,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             racePanel.setVisibility(View.VISIBLE);
         }
         if (raceTopDrivers != null) {
-            raceTopDrivers.setText("");
-            raceTopDrivers.setVisibility(View.GONE);
+            if (selectedSport == SPORT_FOOTBALL && !lastIslPrevSummary.isEmpty()) {
+                raceTopDrivers.setText(lastIslPrevSummary);
+                raceTopDrivers.setVisibility(View.VISIBLE);
+            } else {
+                raceTopDrivers.setText("");
+                raceTopDrivers.setVisibility(View.GONE);
+            }
         }
         List<RaceWeekend.Race> activeCalendar = filterCalendar(selectedSport);
         if (activeCalendar.isEmpty()) {
