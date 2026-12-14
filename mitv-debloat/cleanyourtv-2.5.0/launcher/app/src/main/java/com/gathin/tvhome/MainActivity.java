@@ -2251,7 +2251,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         List<RaceWeekend.Race> activeCalendar = filterCalendar(selectedSport);
         if (activeCalendar.isEmpty()) {
             if (selectedSport == SPORT_F1) {
-                if (raceKicker != null) raceKicker.setText("Formula 1 · 2026 World Championship");
+                if (raceKicker != null) raceKicker.setText("Formula 1 · " + java.time.Year.now().getValue() + " World Championship");
                 if (raceHeadline != null) raceHeadline.setText("No upcoming races scheduled");
                 if (raceSessions != null) raceSessions.setText("F1 LIVE TIMING & STREAMS");
                 if (btnSportWatch != null) btnSportWatch.setText("\u25B6 STREAM F1");
@@ -2274,7 +2274,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (s == null) {
             if (selectedSport == SPORT_F1) {
-                if (raceKicker != null) raceKicker.setText("Formula 1 · 2026 World Championship");
+                if (raceKicker != null) raceKicker.setText("Formula 1 · " + java.time.Year.now().getValue() + " World Championship");
                 if (raceHeadline != null) raceHeadline.setText("No upcoming races scheduled");
                 if (raceSessions != null) raceSessions.setText("F1 LIVE TIMING & STREAMS");
                 if (btnSportWatch != null) btnSportWatch.setText("\u25B6 STREAM F1");
