@@ -66,6 +66,10 @@ public class HomeKeyService extends AccessibilityService {
         if (instance == this) instance = null;
     }
 
+    public static boolean isConnected() {
+        return instance != null;
+    }
+
     public static boolean isStreamingAppInForeground(android.content.Context context) {
         // 1. Check AccessibilityService root window if connected
         if (instance != null) {

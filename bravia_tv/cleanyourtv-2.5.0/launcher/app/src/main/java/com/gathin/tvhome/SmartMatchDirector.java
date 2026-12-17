@@ -350,8 +350,8 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
         // Check if we are already tracking this candidate match:
         if (candidateKey.equals(activeMatchKey)) {
             boolean streamInForeground = HomeKeyService.isStreamingAppInForeground(appContext);
-            if (isHdmiActive && streamInForeground) {
-                // Truly active and playing smoothly on HDMI 1, nothing to do
+            if (isHdmiActive && (streamInForeground || !HomeKeyService.isConnected())) {
+                // Truly active and playing smoothly on HDMI 1 (or accessibility service not connected to verify), nothing to do
                 return;
             }
             Log.i(TAG, "Candidate match " + candidateKey + " active but stream/HDMI not established (isHdmiActive="
