@@ -293,7 +293,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
-            checkMatchAutoStreamWindow();
+            if (hasWindowFocus()) {
+                checkMatchAutoStreamWindow();
+            }
             handler.postDelayed(this, MINUTE_MS);
         }
     };
