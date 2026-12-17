@@ -242,9 +242,9 @@ public class SmartMatchDirector implements SportzfyAutoPilot.Listener {
             }
         }
 
-        // 2. If the streaming app (YouTube or Sportzfy) is currently in the foreground,
-        // it is playing peacefully: DO NOT touch or relaunch playback intents!
-        if (HomeKeyService.isStreamingAppInForeground(appContext)) {
+        // 2. If the streaming app (YouTube or Sportzfy) is currently in the foreground
+        // (or HomeKeyService is not connected to check), DO NOT touch or relaunch playback intents!
+        if (HomeKeyService.isStreamingAppInForeground(appContext) || !HomeKeyService.isConnected()) {
             return;
         }
 
